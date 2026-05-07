@@ -123,3 +123,11 @@ class PlayByPlayWidget(QWidget):
 
     def update_speed_label(self, speed: float) -> None:
         self.speed_label.setText(f"Speed: {speed}x")
+
+    def reset(self) -> None:
+        while self.log_layout.count():
+            item = self.log_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        self.update_pause_button(is_paused=True, started=False)
+        self.update_speed_label(1.0)

@@ -83,7 +83,6 @@ class GameEngine(QThread):
             self._away_score += 1
 
         gs = self.game_state
-        gs.is_final = True
         winner = gs.away_team if self._away_score > self._home_score else gs.home_team
         self._post(GameEvent(
             event_type=EVENT_GAME_END,
@@ -131,7 +130,7 @@ class GameEngine(QThread):
         gs = self.game_state
         gs.quarter = quarter
         gs.game_clock = clock
-        possessions = random.randint(44, 56)
+        possessions = random.randint(46, 58)
         clock_per = clock / possessions
 
         # Reset per-quarter minute tracking and foul counts
@@ -226,7 +225,7 @@ class GameEngine(QThread):
 
         # --- Turnover check ---
         avg_to = sum(s.player.turnover_rating for s in offense_stats) / len(offense_stats)
-        if random.random() < avg_to * 1.15:
+        if random.random() < avg_to * 1.00:
             ball_handler = random.choice(offense_stats)
             bh_idx = self._team_stat_idx(offense_idx, ball_handler)
             avg_steal = sum(s.player.steal_rating for s in defense_stats) / len(defense_stats)
@@ -471,7 +470,7 @@ class GameEngine(QThread):
                 self._simulate_free_throws(victim_idx, ft_shooter, 2)
             return
 
-        if allow_oreb and random.random() < 0.20:
+        if allow_oreb and random.random() < 0.27:
             rebounder = self._weighted_choice(offense_stats, lambda s: s.player.rebound_rating)
             rb_idx = self._team_stat_idx(offense_idx, rebounder)
             self._post(GameEvent(

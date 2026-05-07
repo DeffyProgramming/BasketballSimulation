@@ -13,6 +13,8 @@ class Team:
     wins: int
     losses: int
     roster: List[Player] = field(default_factory=list)
+    conference: str = "East"   # "East" | "West"
+    division: str = "Atlantic"
 
     @property
     def record_display(self) -> str:
