@@ -63,9 +63,18 @@ class GameEngine(QThread):
 
     # ------------------------------------------------------------------ run
 
+    def _defense_factor(self, team_stats: list) -> float:
+        avg_blk = sum(s.player.block_rating for s in team_stats) / len(team_stats)
+        avg_stl = sum(s.player.steal_rating for s in team_stats) / len(team_stats)
+        return avg_blk * 0.5 + avg_stl * 0.5
+
     def run(self) -> None:
         est_total = 200  # rough total possessions for a full game
         self._init_lineups(est_total)
+        self._def_factors = [
+            self._defense_factor(self._lineups[0]),
+            self._defense_factor(self._lineups[1]),
+        ]
 
         for quarter in range(1, 5):
             if self._stop_requested:
@@ -130,7 +139,7 @@ class GameEngine(QThread):
         gs = self.game_state
         gs.quarter = quarter
         gs.game_clock = clock
-        possessions = random.randint(46, 58)
+        possessions = random.randint(42, 62)
         clock_per = clock / possessions
 
         # Reset per-quarter minute tracking and foul counts
@@ -346,7 +355,10 @@ class GameEngine(QThread):
         # --- Shot accuracy roll ---
         accuracy = (shooter.player.three_pt_accuracy if shot_type == "THREE"
                     else shooter.player.two_pt_accuracy)
-        made = random.random() < accuracy
+        _LEAGUE_AVG_DEF = 0.144
+        def_adv = self._def_factors[defense_idx] - _LEAGUE_AVG_DEF
+        effective_accuracy = accuracy * max(0.60, min(1.40, 1.0 - def_adv * 4.0))
+        made = random.random() < effective_accuracy
         pts = (3 if shot_type == "THREE" else 2) if made else 0
 
         if made:
@@ -499,7 +511,7 @@ class GameEngine(QThread):
     # ------------------------------------------------------------------ selection helpers
 
     def _select_shooter(self, team_stats: List[PlayerGameStats]) -> PlayerGameStats:
-        weights = [s.player.two_pt_tendency + s.player.three_pt_tendency for s in team_stats]
+        weights = [s.player.scoring_usage for s in team_stats]
         return random.choices(team_stats, weights=weights, k=1)[0]
 
     def _select_assister(self, team_stats: List[PlayerGameStats],

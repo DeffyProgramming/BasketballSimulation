@@ -23,7 +23,7 @@ from ui.box_score_widget import BoxScoreWidget
 from ui.play_by_play_widget import PlayByPlayWidget
 
 BASE_TIMER_MS = 800
-SPEED_STEPS = [0.25, 0.5, 1.0, 2.0, 5.0]
+SPEED_STEPS = [0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0]
 
 
 class GameSimWidget(QWidget):

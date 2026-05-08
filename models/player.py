@@ -26,6 +26,7 @@ class Player:
     steal_rating: float
     block_rating: float
     turnover_rating: float
+    scoring_usage: float = 1.0
 
 
 @dataclass

@@ -1,9 +1,9 @@
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QScrollArea, QLabel,
-    QPushButton, QHBoxLayout, QFrame, QSizePolicy,
+    QWidget, QVBoxLayout, QTextEdit, QLabel,
+    QPushButton, QHBoxLayout, QFrame,
 )
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QTextCursor, QTextCharFormat, QTextBlockFormat
 
 from simulation.game_state import GameEvent
 
@@ -32,9 +32,7 @@ class PlayByPlayWidget(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFixedWidth(290)
-        self.scroll_area: QScrollArea = None
-        self.log_container: QWidget = None
-        self.log_layout: QVBoxLayout = None
+        self.log_view: QTextEdit = None
         self.pause_btn: QPushButton = None
         self.slower_btn: QPushButton = None
         self.faster_btn: QPushButton = None
@@ -56,18 +54,25 @@ class PlayByPlayWidget(QWidget):
         sep.setStyleSheet("color: #313244;")
         layout.addWidget(sep)
 
-        self.scroll_area = QScrollArea()
-        self.scroll_area.setWidgetResizable(True)
-        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-
-        self.log_container = QWidget()
-        self.log_layout = QVBoxLayout(self.log_container)
-        self.log_layout.setContentsMargins(4, 4, 4, 4)
-        self.log_layout.setSpacing(3)
-        self.log_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.scroll_area.setWidget(self.log_container)
-        layout.addWidget(self.scroll_area, stretch=1)
+        self.log_view = QTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setFont(QFont("Segoe UI", 9))
+        self.log_view.document().setDocumentMargin(4)
+        self.log_view.setStyleSheet("""
+            QTextEdit {
+                background-color: #1E1E2E;
+                border: none;
+                color: #CDD6F4;
+            }
+            QScrollBar:vertical {
+                background: #181825; width: 8px; border-radius: 4px; margin: 0;
+            }
+            QScrollBar::handle:vertical {
+                background: #45475A; border-radius: 4px; min-height: 20px;
+            }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+        """)
+        layout.addWidget(self.log_view, stretch=1)
 
         sep2 = QFrame()
         sep2.setFrameShape(QFrame.Shape.HLine)
@@ -101,17 +106,26 @@ class PlayByPlayWidget(QWidget):
         q_str = f"Q{q}" if q <= 4 else f"OT{q - 4}"
         secs = max(0, int(event.game_clock))
         clock_str = f"{secs // 60}:{secs % 60:02d}"
-        lbl = QLabel(f"[{q_str} {clock_str}] {event.description}")
-        lbl.setWordWrap(True)
-        lbl.setMaximumWidth(260)
-        lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-        lbl.setFont(QFont("Segoe UI", 9))
-
+        text = f"[{q_str} {clock_str}] {event.description}"
         color = EVENT_COLORS.get(event.event_type, "#CDD6F4")
-        lbl.setStyleSheet(f"color: {color}; padding: 1px 2px;")
 
-        self.log_layout.addWidget(lbl)
-        QTimer.singleShot(0, lambda: self.scroll_area.ensureWidgetVisible(lbl))
+        cursor = self.log_view.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+
+        if not self.log_view.document().isEmpty():
+            block_fmt = QTextBlockFormat()
+            block_fmt.setTopMargin(2)
+            block_fmt.setBottomMargin(0)
+            cursor.insertBlock(block_fmt)
+
+        char_fmt = QTextCharFormat()
+        char_fmt.setForeground(QColor(color))
+        char_fmt.setFont(QFont("Segoe UI", 9))
+        cursor.setCharFormat(char_fmt)
+        cursor.insertText(text)
+
+        self.log_view.setTextCursor(cursor)
+        self.log_view.ensureCursorVisible()
 
     def update_pause_button(self, is_paused: bool, started: bool = True) -> None:
         if not started:
@@ -125,9 +139,6 @@ class PlayByPlayWidget(QWidget):
         self.speed_label.setText(f"Speed: {speed}x")
 
     def reset(self) -> None:
-        while self.log_layout.count():
-            item = self.log_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        self.log_view.clear()
         self.update_pause_button(is_paused=True, started=False)
         self.update_speed_label(1.0)

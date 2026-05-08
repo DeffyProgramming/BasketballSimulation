@@ -24,26 +24,30 @@ Save files live in `data/save/season_{year}.json`.
 
 ### Entry point and top-level window
 
-`main.py` launches `CalendarWindow` (season mode). `MainWindow` still exists as a standalone wrapper for direct game sim testing but is not used by default.
+`main.py` launches `CalendarWindow` (season mode) fullscreen with no OS title bar (`FramelessWindowHint` + `showFullScreen()`). `MainWindow` still exists as a standalone wrapper for direct game sim testing but is not used by default.
 
 ### UI layout
 
 ```
-CalendarWindow  (QMainWindow — always visible)
-├── Header bar  (title + team QComboBox)
-├── SidebarWidget  (160px — "Calendar" / "Game Sim" nav buttons)
+CalendarWindow  (QMainWindow — frameless fullscreen)
+├── Header bar  (title + season label + team QComboBox + ✕ exit button)
+├── SidebarWidget  (160px — "Calendar" / "Game Sim" / "Standings" nav buttons)
 └── QStackedWidget
-    ├── Page 0: CalendarWidget  (month-grid calendar)
-    └── Page 1: GameSimWidget
-        ├── ScoreboardWidget  (logos, big scores, clock, quarter grid)
-        ├── Team toggle bar   (Away / Home switches box score)
-        ├── BoxScoreWidget    (QTableWidget, 12 rows + TOTALS)
-        └── PlayByPlayWidget  (290px, scrolling event log + controls)
+    ├── Page 0: CalendarWidget        (month-grid calendar with opponent logos)
+    ├── Page 1: GameSimWidget
+    │   ├── ScoreboardWidget          (logos, big scores, clock, quarter grid)
+    │   ├── Team toggle bar           (Away / Home switches box score)
+    │   ├── BoxScoreWidget            (QTableWidget, 12 rows + TOTALS)
+    │   └── PlayByPlayWidget          (290px, scrolling event log + controls)
+    ├── Page 2: GameDetailWidget      (pre/post game detail, simulate/watch buttons)
+    └── Page 3: StandingsWidget       (East/West toggle, 16-column stats table)
 ```
 
-`GameSimWidget` (`ui/game_sim_widget.py`) holds all game sim logic. Call `load_game(away, home)` to start a new game. Both `CalendarWindow` (embedded) and `MainWindow` (standalone wrapper) use it.
+`GameSimWidget` (`ui/game_sim_widget.py`) holds all game sim logic. Call `load_game(away, home)` to start a new game.
 
-`SidebarWidget` emits `nav_requested(str)` — "calendar" or "game_sim". The "Game Sim" button is disabled until a game is loaded; it stays enabled if the user navigates to the calendar mid-game, and is disabled when the user returns to the calendar after a game has ended.
+`SidebarWidget` emits `nav_requested(str)` — `"calendar"`, `"game_sim"`, or `"standings"`. The "Game Sim" button is disabled until a game is loaded; it stays enabled if the user navigates away mid-game, and is disabled when the user returns to the calendar after a game ends.
+
+`CalendarWidget` cells use `_MiniLogo` (a `QPainter`-based `QWidget`) to render a circle with the opponent's team color and abbreviation. Size is responsive: `d = min(w,h) * 4 // 5`.
 
 Dark theme (Catppuccin Mocha) applied via `CalendarWindow._apply_stylesheet()`. Colors: background `#1E1E2E`, text `#CDD6F4`, accent `#89B4FA`.
 
@@ -96,21 +100,34 @@ Before launching a live game, `CalendarWindow._on_simulate_requested` finds all 
 1. Turnover (`avg_to * 1.00`)
 2. Non-shooting foul (6%) — FTs if defense in penalty (≥5 team fouls/quarter)
 3. Charge / offensive foul (1.5%) — turnover
-4. Shot selection (weighted by tendency)
+4. Shot selection — shooter chosen by **`scoring_usage` weight** (star players get proportionally more attempts)
 5. Block check (`avg_block * 0.55`) — 30% of blocks → FTs
 6. Shot accuracy → made or miss; and-one 5%; shooting foul on miss 10%; else `_award_rebound`
 7. `_award_rebound`: 4% loose-ball foul, 27% OREB (recursive, `allow_oreb=False`), else DREB
 
 Team fouls: `self._team_fouls[team][quarter_idx]`, reset each quarter. Never stored in `GameState`.
-Possessions per quarter: `random.randint(46, 58)`. OT: 300s clock.
+Possessions per quarter: `random.randint(42, 62)`. OT: 300s clock.
+
+**Defensive pressure modifier** (applied at shot accuracy roll):
+```python
+_LEAGUE_AVG_DEF = 0.144   # avg(block_rating, steal_rating) averaged across a 5-man lineup
+def_adv = self._def_factors[defense_idx] - _LEAGUE_AVG_DEF
+effective_accuracy = accuracy * max(0.60, min(1.40, 1.0 - def_adv * 4.0))
+```
+Elite defenses suppress shot accuracy by ~18%; weak defenses allow a ~10% boost.
 
 ### Player data
 
 `data/teams_data.py` — original two teams (Lakeside Lions / Riverside Ravens) for standalone mode.
 `data/all_teams.py` — 30 season-mode teams. Roster order matters: indices 0–4 starters, 5–11 bench.
 
+**`_stat()` formula** (`data/all_teams.py`): `center = lo + (hi - lo) * (star ** 2)`. The quadratic curve creates meaningful accuracy gaps across the 0.65–0.96 star range all 30 teams occupy.
+
+**`scoring_usage`** formula: `max(0.08, s ** 4.0)` where `s = star * (1.0 if starter else 0.85)`. This is the weight used in `_select_shooter()` — elite scorers (s≈0.90) receive ~33% of team shot attempts; 5th starters (s≈0.65) receive ~9%.
+
 `Player` fields that drive simulation:
-- `two_pt_tendency` / `three_pt_tendency` — shot-selection weight (not probability)
+- `two_pt_tendency` / `three_pt_tendency` — shot-type weight after shooter is selected (2PT vs 3PT split)
+- `scoring_usage` — shot-selection weight determining how often a player is the shooter
 - `two_pt_accuracy` / `three_pt_accuracy` — direct make probability
 - `ft_accuracy`, `rebound_rating`, `assist_rating`, `steal_rating`, `block_rating`, `turnover_rating`
 

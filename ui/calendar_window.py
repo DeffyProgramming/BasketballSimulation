@@ -9,7 +9,7 @@ The sidebar (always visible) provides navigation between pages.
 """
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QLabel, QComboBox, QFrame, QStackedWidget,
+    QLabel, QComboBox, QFrame, QStackedWidget, QPushButton,
 )
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
 from PyQt6.QtGui import QFont
@@ -18,7 +18,8 @@ from models.schedule import LeagueState, ScheduledGame
 from ui.calendar_widget import CalendarWidget
 from ui.game_sim_widget import GameSimWidget
 from ui.sidebar_widget import SidebarWidget
-from ui.game_action_dialog import GameActionDialog
+from ui.game_detail_widget import GameDetailWidget
+from ui.standings_widget import StandingsWidget
 
 # Catppuccin palette
 _BG      = "#1E1E2E"
@@ -83,7 +84,7 @@ class CalendarWindow(QMainWindow):
         self._team_abbr: str = default_abbr
 
         self.setWindowTitle("Basketball Simulation — Season Mode")
-        self.setMinimumSize(1000, 680)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowType.FramelessWindowHint)
         self._apply_stylesheet()
         self._build_ui()
         self._calendar.load(league, self._team_abbr)
@@ -165,6 +166,17 @@ class CalendarWindow(QMainWindow):
         self._game_sim.game_finished.connect(self._on_game_finished)
         self._stacked.addWidget(self._game_sim)
 
+        # Page 2 — game detail view (replaces GameActionDialog)
+        self._game_detail = GameDetailWidget()
+        self._game_detail.simulate_requested.connect(self._on_headless_all)
+        self._game_detail.watch_live_requested.connect(self._on_simulate_requested)
+        self._game_detail.back_requested.connect(self._switch_to_calendar)
+        self._stacked.addWidget(self._game_detail)
+
+        # Page 3 — standings view
+        self._standings = StandingsWidget()
+        self._stacked.addWidget(self._standings)
+
         body.addWidget(self._stacked, stretch=1)
         root.addLayout(body, stretch=1)
 
@@ -206,6 +218,26 @@ class CalendarWindow(QMainWindow):
         self._team_combo.currentIndexChanged.connect(self._on_team_changed)
         layout.addWidget(self._team_combo)
 
+        layout.addSpacing(16)
+
+        exit_btn = QPushButton("✕")
+        exit_btn.setFixedSize(32, 32)
+        exit_btn.setToolTip("Exit")
+        exit_btn.setStyleSheet("""
+            QPushButton {
+                background-color: transparent;
+                color: #6C7086;
+                border: none;
+                border-radius: 4px;
+                font-size: 16px;
+                font-weight: bold;
+            }
+            QPushButton:hover { background-color: #F38BA8; color: #1E1E2E; }
+            QPushButton:pressed { background-color: #E06C8A; color: #1E1E2E; }
+        """)
+        exit_btn.clicked.connect(self.close)
+        layout.addWidget(exit_btn)
+
         return header
 
     def _h_sep(self) -> QFrame:
@@ -240,6 +272,12 @@ class CalendarWindow(QMainWindow):
         elif name == "game_sim" and self._game_active:
             self._stacked.setCurrentIndex(1)
             self._sidebar.set_active("game_sim")
+        elif name == "standings":
+            self._standings.load(self._league)
+            self._stacked.setCurrentIndex(3)
+            self._sidebar.set_active("standings")
+            self._subtitle_lbl.setText("Standings 2024-25")
+            self._team_combo.setVisible(False)
 
     def _switch_to_calendar(self) -> None:
         self._stacked.setCurrentIndex(0)
@@ -261,9 +299,13 @@ class CalendarWindow(QMainWindow):
         self._update_status()
 
     def _on_game_clicked(self, game: ScheduledGame) -> None:
-        dlg = GameActionDialog(game, self._league, parent=self)
-        dlg.simulate_requested.connect(self._on_simulate_requested)
-        dlg.exec()
+        away = self._league.teams[game.away_abbr]
+        home = self._league.teams[game.home_abbr]
+        self._game_detail.load_game(game, self._league)
+        self._stacked.setCurrentIndex(2)
+        self._sidebar.set_active(None)
+        self._subtitle_lbl.setText(f"{away.name}  @  {home.name}")
+        self._team_combo.setVisible(False)
 
     # ------------------------------------------------------------------ simulation
 
@@ -278,31 +320,47 @@ class CalendarWindow(QMainWindow):
         else:
             self._launch_live_game(game)
 
-    def _run_batch_headless(self, games: list, then_launch: ScheduledGame) -> None:
+    def _on_headless_all(self, game: ScheduledGame) -> None:
+        games_to_sim = [
+            g for g in self._league.schedule
+            if g.status != "final"
+            and (g.date < game.date or (g.date == game.date and g.game_id <= game.game_id))
+        ]
+        self._switch_to_calendar()
+        if games_to_sim:
+            self._run_batch_headless(games_to_sim, then_launch=None)
+
+    def _run_batch_headless(self, games: list, then_launch) -> None:
         total = len(games)
         self._calendar.setEnabled(False)
-        self.statusBar().showMessage(f"  Simulating {total} previous game(s)...")
+        label = "previous " if then_launch is not None else ""
+        self.statusBar().showMessage(f"  Simulating {total} {label}game(s)...")
 
         self._batch_worker = _BatchSimWorker(games, self._league, parent=self)
         self._batch_worker.progress.connect(
             lambda done, t: self.statusBar().showMessage(
-                f"  Simulating previous games... {done}/{t}"
+                f"  Simulating {label}games... {done}/{t}"
             )
         )
         self._batch_worker.finished.connect(lambda: self._on_batch_done(then_launch))
         self._batch_worker.start()
 
-    def _on_batch_done(self, game_to_launch: ScheduledGame) -> None:
+    def _on_batch_done(self, game_to_launch) -> None:
         self._calendar.setEnabled(True)
 
-        # Advance current_date to the game we're about to launch
-        self._league.current_date = game_to_launch.date
+        if game_to_launch is not None:
+            self._league.current_date = game_to_launch.date
+        else:
+            remaining = [g for g in self._league.schedule if g.status != "final"]
+            if remaining:
+                self._league.current_date = remaining[0].date
 
         # save_league(self._league, self._save_path)  # persistence disabled
 
         self._calendar.refresh_from_league()
         self._update_status()
-        self._launch_live_game(game_to_launch)
+        if game_to_launch is not None:
+            self._launch_live_game(game_to_launch)
 
     def _launch_live_game(self, game: ScheduledGame) -> None:
         away = self._league.teams[game.away_abbr]
@@ -376,6 +434,12 @@ class CalendarWindow(QMainWindow):
         )
 
     # ------------------------------------------------------------------ cleanup
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.close()
+        else:
+            super().keyPressEvent(event)
 
     def closeEvent(self, event) -> None:
         self._game_sim.stop_engine()

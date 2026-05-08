@@ -22,8 +22,7 @@ def main() -> None:
     league = new_season(2024)
 
     window = CalendarWindow(league, save_path)
-    window.resize(1100, 720)
-    window.show()
+    window.showFullScreen()
     sys.exit(app.exec())
 
 

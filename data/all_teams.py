@@ -13,39 +13,39 @@ from models.team import Team
 # ---------------------------------------------------------------------------
 _T = {
     "PG": dict(
-        three_frac=(0.47, 0.58),
-        two_acc=(0.43, 0.50),  three_acc=(0.36, 0.43),
-        ft_acc=(0.79, 0.91),
-        reb=(0.18, 0.30),  ast=(0.38, 0.62),
-        stl=(0.13, 0.22),  blk=(0.02, 0.06),  to=(0.09, 0.14),
+        three_frac=(0.38, 0.65),
+        two_acc=(0.37, 0.56),   three_acc=(0.28, 0.50),
+        ft_acc=(0.65, 0.94),
+        reb=(0.12, 0.38),  ast=(0.28, 0.72),
+        stl=(0.08, 0.28),  blk=(0.01, 0.09),  to=(0.07, 0.18),
     ),
     "SG": dict(
-        three_frac=(0.50, 0.62),
-        two_acc=(0.43, 0.49),  three_acc=(0.37, 0.44),
-        ft_acc=(0.80, 0.91),
-        reb=(0.17, 0.28),  ast=(0.22, 0.38),
-        stl=(0.11, 0.18),  blk=(0.02, 0.05),  to=(0.09, 0.13),
+        three_frac=(0.42, 0.70),
+        two_acc=(0.37, 0.55),   three_acc=(0.29, 0.52),
+        ft_acc=(0.66, 0.94),
+        reb=(0.10, 0.36),  ast=(0.14, 0.48),
+        stl=(0.07, 0.25),  blk=(0.01, 0.08),  to=(0.07, 0.17),
     ),
     "SF": dict(
-        three_frac=(0.40, 0.50),
-        two_acc=(0.48, 0.55),  three_acc=(0.34, 0.41),
-        ft_acc=(0.70, 0.82),
-        reb=(0.30, 0.46),  ast=(0.20, 0.35),
-        stl=(0.09, 0.15),  blk=(0.05, 0.10),  to=(0.10, 0.15),
+        three_frac=(0.28, 0.58),
+        two_acc=(0.41, 0.63),   three_acc=(0.26, 0.49),
+        ft_acc=(0.55, 0.88),
+        reb=(0.20, 0.58),  ast=(0.12, 0.46),
+        stl=(0.05, 0.22),  blk=(0.02, 0.16),  to=(0.07, 0.19),
     ),
     "PF": dict(
-        three_frac=(0.23, 0.33),
-        two_acc=(0.50, 0.58),  three_acc=(0.28, 0.36),
-        ft_acc=(0.63, 0.75),
-        reb=(0.42, 0.56),  ast=(0.13, 0.22),
-        stl=(0.07, 0.13),  blk=(0.10, 0.18),  to=(0.11, 0.15),
+        three_frac=(0.12, 0.42),
+        two_acc=(0.42, 0.67),   three_acc=(0.19, 0.46),
+        ft_acc=(0.45, 0.82),
+        reb=(0.30, 0.68),  ast=(0.07, 0.32),
+        stl=(0.03, 0.20),  blk=(0.04, 0.28),  to=(0.08, 0.19),
     ),
     "C": dict(
-        three_frac=(0.04, 0.09),
-        two_acc=(0.55, 0.63),  three_acc=(0.24, 0.30),
-        ft_acc=(0.60, 0.72),
-        reb=(0.55, 0.68),  ast=(0.07, 0.14),
-        stl=(0.05, 0.10),  blk=(0.22, 0.36),  to=(0.12, 0.17),
+        three_frac=(0.02, 0.14),
+        two_acc=(0.46, 0.72),   three_acc=(0.16, 0.36),
+        ft_acc=(0.42, 0.80),
+        reb=(0.42, 0.82),  ast=(0.03, 0.22),
+        stl=(0.02, 0.16),  blk=(0.10, 0.50),  to=(0.09, 0.21),
     ),
 }
 
@@ -57,10 +57,10 @@ _POS_MAP = {
 
 def _stat(rng, lo, hi, star):
     """Return a stat value within [lo, hi] biased toward hi by star (0–1)."""
-    center = lo + (hi - lo) * (0.35 + 0.55 * star)
-    noise = (hi - lo) * 0.12
+    center = lo + (hi - lo) * (star ** 2)
+    noise  = (hi - lo) * 0.08
     val = center + rng.uniform(-noise, noise)
-    return round(max(lo * 0.80, min(hi * 1.08, val)), 2)
+    return round(max(lo * 0.85, min(hi * 1.05, val)), 2)
 
 
 def _make_player(rng, name, pos_str, num, is_starter, star):
@@ -70,6 +70,7 @@ def _make_player(rng, name, pos_str, num, is_starter, star):
     s = star * (1.0 if is_starter else 0.85)
     three_frac = _stat(rng, *t["three_frac"], s)
     two_frac = round(1.0 - three_frac, 2)
+    scoring_usage = round(max(0.08, s ** 4.0), 2)
     return Player(
         name=name,
         position=pos,
@@ -85,6 +86,7 @@ def _make_player(rng, name, pos_str, num, is_starter, star):
         steal_rating=_stat(rng, *t["stl"], s),
         block_rating=_stat(rng, *t["blk"], s),
         turnover_rating=_stat(rng, *t["to"], 1.0 - s * 0.5),  # low star = higher TO
+        scoring_usage=scoring_usage,
     )
 
 

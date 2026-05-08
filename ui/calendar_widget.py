@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (
     QLabel, QPushButton, QSizePolicy, QFrame,
 )
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QFont, QColor
+from PyQt6.QtGui import QFont, QColor, QPainter, QBrush, QPen
 
 from models.schedule import ScheduledGame, LeagueState
 
@@ -37,11 +37,36 @@ _TODAY_BOR = "#89B4FA"   # accent border for today
 _DAY_HEADERS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
 
+class _MiniLogo(QWidget):
+    def __init__(self, abbreviation: str, primary_color: str, secondary_color: str, parent=None):
+        super().__init__(parent)
+        self._abbr = abbreviation
+        self._primary = QColor(primary_color)
+        self._secondary = QColor(secondary_color)
+        self.setMinimumSize(40, 40)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def paintEvent(self, event) -> None:
+        w, h = self.width(), self.height()
+        d = min(w, h) * 4 // 5
+        x = (w - d) // 2
+        y = (h - d) // 2
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(QBrush(self._primary))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(x, y, d, d)
+        painter.setPen(QPen(self._secondary))
+        painter.setFont(QFont("Segoe UI", max(9, d // 5), QFont.Weight.Bold))
+        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self._abbr)
+        painter.end()
+
+
 class _GameCell(QFrame):
     clicked = pyqtSignal(object)  # ScheduledGame or None
 
     def __init__(self, day: int, game: Optional[ScheduledGame],
-                 team_abbr: str, is_today: bool, parent=None):
+                 team_abbr: str, is_today: bool, opp_team=None, parent=None):
         super().__init__(parent)
         self._game = game
         self._clickable = game is not None
@@ -78,11 +103,8 @@ class _GameCell(QFrame):
         layout.addWidget(day_lbl, alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
 
         if game is not None:
-            opp = game.opponent_abbr(team_abbr)
-            prefix = "" if game.is_home(team_abbr) else "@"
             if game.status == "final":
                 result = game.result_for(team_abbr)
-                # Score display: away-home in ScheduledGame; flip for readability
                 if game.is_home(team_abbr):
                     score = f"{game.home_score}-{game.away_score}"
                 else:
@@ -93,12 +115,15 @@ class _GameCell(QFrame):
                 res_lbl.setStyleSheet(f"color: {result_color}; background: transparent; border: none;")
                 layout.addWidget(res_lbl, alignment=Qt.AlignmentFlag.AlignCenter)
 
-            opp_lbl = QLabel(f"{prefix}{opp}")
-            opp_lbl.setFont(QFont("Segoe UI", 9))
-            opp_lbl.setStyleSheet(f"color: {_TEXT}; background: transparent; border: none;")
-            layout.addWidget(opp_lbl, alignment=Qt.AlignmentFlag.AlignCenter)
-
-        layout.addStretch()
+            if opp_team is not None:
+                layout.addWidget(
+                    _MiniLogo(opp_team.abbreviation, opp_team.primary_color, opp_team.secondary_color),
+                    stretch=1,
+                )
+            else:
+                layout.addStretch()
+        else:
+            layout.addStretch()
 
     def mousePressEvent(self, event) -> None:
         if self._clickable:
@@ -232,11 +257,17 @@ class CalendarWidget(QWidget):
                     self._grid_layout.addWidget(spacer, row, col)
                 else:
                     d = datetime.date(self._year, self._month, day)
+                    game = game_on.get(d)
+                    opp_team = None
+                    if game is not None:
+                        opp_abbr = game.opponent_abbr(self._team_abbr)
+                        opp_team = self._league.teams.get(opp_abbr)
                     cell = _GameCell(
                         day=day,
-                        game=game_on.get(d),
+                        game=game,
                         team_abbr=self._team_abbr,
                         is_today=(d == today),
+                        opp_team=opp_team,
                     )
                     cell.clicked.connect(self.game_clicked)
                     self._grid_layout.addWidget(cell, row, col)

@@ -150,6 +150,9 @@ def load_league(path: str) -> Optional[LeagueState]:
 
 def new_season(year: int = 2024) -> LeagueState:
     teams = get_teams_dict()
+    for team in teams.values():
+        team.wins = 0
+        team.losses = 0
     schedule = generate_schedule(year)
     return LeagueState(
         season_year=year,

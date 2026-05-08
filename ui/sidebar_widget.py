@@ -6,13 +6,14 @@ from PyQt6.QtGui import QFont
 
 
 class SidebarWidget(QWidget):
-    nav_requested = pyqtSignal(str)   # "calendar" | "game_sim"
+    nav_requested = pyqtSignal(str)   # "calendar" | "game_sim" | "standings"
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFixedWidth(160)
         self._calendar_btn: QPushButton = None
         self._game_sim_btn: QPushButton = None
+        self._standings_btn: QPushButton = None
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -40,18 +41,23 @@ class SidebarWidget(QWidget):
         self._game_sim_btn.clicked.connect(lambda: self.nav_requested.emit("game_sim"))
         layout.addWidget(self._game_sim_btn)
 
-        for label in ("Standings", "Settings"):
-            btn = QPushButton(label)
-            btn.setEnabled(False)
-            btn.setToolTip("Coming soon")
-            layout.addWidget(btn)
+        self._standings_btn = QPushButton("Standings")
+        self._standings_btn.setCheckable(True)
+        self._standings_btn.setChecked(False)
+        self._standings_btn.clicked.connect(lambda: self.nav_requested.emit("standings"))
+        layout.addWidget(self._standings_btn)
+
+        settings_btn = QPushButton("Settings")
+        settings_btn.setEnabled(False)
+        settings_btn.setToolTip("Coming soon")
+        layout.addWidget(settings_btn)
 
         layout.addSpacerItem(QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding))
 
-    def set_active(self, name: str) -> None:
-        """Check the named button, uncheck the other nav button."""
+    def set_active(self, name) -> None:
         self._calendar_btn.setChecked(name == "calendar")
         self._game_sim_btn.setChecked(name == "game_sim")
+        self._standings_btn.setChecked(name == "standings")
 
     def set_game_sim_enabled(self, enabled: bool) -> None:
         self._game_sim_btn.setEnabled(enabled)
